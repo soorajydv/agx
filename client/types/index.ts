@@ -17,6 +17,7 @@ export interface Vehicle {
 }
 
 export interface VehicleSearchParams {
+  q?: string;
   make?: string;
   model?: string;
   min_year?: number;
@@ -76,6 +77,7 @@ export interface SellAgentResponse {
   price_suggestion?: number;
   quality_score?: ListingQuality;
   missing_fields: string[];
+  listing_id?: string;
 }
 
 export interface VehicleSuggestion {

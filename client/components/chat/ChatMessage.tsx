@@ -19,7 +19,7 @@ export function ChatMessage({ message }: ChatMessageProps) {
       )}
     >
       {!isUser && (
-        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-violet-100 text-violet-700">
+        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-blue-100 text-blue-700">
           <Bot className="h-5 w-5" />
         </div>
       )}
@@ -29,7 +29,7 @@ export function ChatMessage({ message }: ChatMessageProps) {
           className={cn(
             "rounded-2xl px-4 py-3 text-sm leading-relaxed",
             isUser
-              ? "rounded-lg rounded-tr-sm bg-gradient-to-r from-violet-700 to-purple-700 text-primary-foreground shadow-lg shadow-violet-950/20"
+              ? "rounded-lg rounded-tr-sm bg-gradient-to-r from-blue-600 to-blue-700 text-primary-foreground shadow-lg shadow-blue-950/20"
               : "rounded-lg rounded-tl-sm border border-slate-200 bg-white text-foreground shadow-sm"
           )}
         >

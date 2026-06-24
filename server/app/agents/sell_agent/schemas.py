@@ -8,6 +8,7 @@ class VehicleData(BaseModel):
     model: Optional[str] = None
     year: Optional[int] = None
     fuel_type: Optional[str] = None
+    body_type: Optional[str] = None
     mileage: Optional[int] = None
     price: Optional[float] = None
     currency: str = "NPR"

@@ -4,7 +4,7 @@ from typing import Any
 from fastapi import WebSocket, WebSocketDisconnect
 
 from app.websocket.manager import manager
-from app.agents.orchestrator import AgentOrchestrator
+from app.agents.orchestrator import get_orchestrator
 from app.telemetry.logger import get_logger
 
 logger = get_logger(__name__)
@@ -17,7 +17,7 @@ async def handle_websocket_chat(
     user_id: str | None = None,
 ) -> None:
     await manager.connect(websocket, session_id, agent_type)
-    orchestrator = AgentOrchestrator()
+    orchestrator = get_orchestrator()
 
     try:
         while True:

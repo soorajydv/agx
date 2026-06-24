@@ -55,11 +55,14 @@ export default function DashboardLayout({
           ${sidebarOpen ? "translate-x-0" : "-translate-x-full"}
         `}>
           <div className="flex h-20 items-center justify-between border-b border-slate-200 px-5">
-            <Link href="/dashboard" className="space-y-1">
-              <div className="text-3xl font-black leading-none text-blue-700">
-                AG<span className="text-blue-600">X</span>
+            <Link href="/dashboard" className="flex items-center gap-3">
+              {/* <img src="/carfindicon.png" alt="AGX" className="h-9 w-9" /> */}
+              <div>
+                <div className="text-lg font-black leading-none text-blue-700">
+                  AG<span className="text-blue-600">X</span>
+                </div>
+                <p className="text-[11px] text-slate-500">Vehicle Marketplace</p>
               </div>
-              <p className="text-xs text-slate-500">Vehicle Marketplace</p>
             </Link>
           </div>
 
@@ -67,30 +70,33 @@ export default function DashboardLayout({
             <Link
               href="/sell"
               onClick={() => setSidebarOpen(false)}
-              className="flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-blue-600 text-sm font-semibold text-white shadow-sm shadow-blue-600/20 transition hover:bg-blue-500"
+              className="flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-blue-600 to-blue-700 text-sm font-semibold text-white shadow-lg shadow-blue-950/20 transition-all hover:from-blue-500 hover:to-blue-600 active:scale-[0.98]"
             >
               <Plus className="h-4 w-4" />
               Sell Your Vehicle
             </Link>
           </div>
 
-          <nav className="space-y-1 px-3 pt-6">
+          <nav className="space-y-0.5 px-3 pt-6">
             {navItems.map((item) => {
               const Icon = item.icon;
               const isActive = "href" in item && pathname === item.href;
               const shared =
-                "flex h-11 items-center gap-3 rounded-lg px-3 text-sm font-medium transition-colors";
+                "relative flex h-11 items-center gap-3 rounded-lg px-3 text-sm font-medium transition-all duration-200";
 
               if ("disabled" in item && item.disabled) {
                 return (
                   <button
                     key={item.label}
                     type="button"
-                    className={`${shared} text-slate-700 hover:bg-slate-50`}
+                    className={`${shared} w-full text-slate-400 hover:bg-transparent cursor-not-allowed`}
                     title="Coming soon"
                   >
-                    <Icon className="h-5 w-5" />
-                    {item.label}
+                    <Icon className="h-5 w-5 text-slate-300" />
+                    <span>{item.label}</span>
+                    <span className="ml-auto rounded-full border border-slate-200 px-2 py-0.5 text-[10px] font-medium text-slate-400">
+                      Soon
+                    </span>
                   </button>
                 );
               }
@@ -98,15 +104,17 @@ export default function DashboardLayout({
               return (
                 <Link
                   key={item.href}
-                  href={item.href}
+                  href={item.href!}
                   onClick={() => setSidebarOpen(false)}
                   className={`${shared} ${
                     isActive
-                      ? "bg-blue-50 text-blue-700 ring-1 ring-inset ring-blue-100"
-                      : "text-slate-700 hover:bg-slate-50 hover:text-slate-900"
+                      ? "bg-blue-50 text-blue-700 before:absolute before:left-0 before:top-1/2 before:-translate-y-1/2 before:h-5 before:w-1 before:rounded-r-full before:bg-blue-600"
+                      : "text-slate-600 hover:bg-blue-50/50 hover:text-blue-700"
                   }`}
                 >
-                  <Icon className="h-5 w-5" />
+                  <Icon className={`h-5 w-5 transition-colors duration-200 ${
+                    isActive ? "text-blue-600" : "text-slate-400 group-hover:text-blue-600"
+                  }`} />
                   {item.label}
                 </Link>
               );
@@ -114,19 +122,19 @@ export default function DashboardLayout({
           </nav>
 
           <div className="absolute bottom-5 left-4 right-4">
-            <div className="rounded-lg border border-blue-100 bg-[#f5f8ff] p-5 shadow-sm">
+            <div className="rounded-lg bg-gradient-to-br from-blue-600 to-blue-700 p-5 shadow-lg shadow-blue-950/20">
               <div className="flex items-start gap-3">
-                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-100 text-amber-500">
+                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-white/20 text-white">
                   <Crown className="h-4 w-4" />
                 </div>
                 <div className="min-w-0">
-                  <h2 className="text-sm font-semibold text-slate-900">Upgrade to Premium</h2>
-                  <p className="mt-2 text-sm leading-5 text-slate-600">
+                  <h2 className="text-sm font-semibold text-white">Go Premium</h2>
+                  <p className="mt-1 text-xs leading-5 text-blue-100">
                     Get more visibility and sell faster.
                   </p>
                 </div>
               </div>
-              <button className="mt-4 h-10 w-full rounded-lg border border-blue-200 bg-white text-sm font-semibold text-blue-700 shadow-sm transition hover:bg-blue-50">
+              <button className="mt-4 h-10 w-full rounded-lg bg-white text-sm font-semibold text-blue-700 shadow-sm transition hover:bg-blue-50 active:scale-[0.98]">
                 Upgrade Now
               </button>
             </div>
@@ -141,35 +149,36 @@ export default function DashboardLayout({
         )}
 
         <div className="flex min-w-0 flex-1 flex-col">
-          <header className="flex h-16 items-center border-b border-slate-200 bg-white/90 px-4 backdrop-blur-xl sm:px-6 lg:px-8">
+          <header className="flex h-20 items-center border-b border-slate-200 bg-white px-4 sm:px-6 lg:px-8">
             <button
-              className="flex h-10 w-10 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-700 shadow-sm transition hover:bg-slate-50 lg:hidden"
+              className="mr-4 flex h-10 w-10 items-center justify-center rounded-lg text-slate-500 transition hover:bg-slate-100 active:scale-95 lg:hidden"
               onClick={() => setSidebarOpen(true)}
               title="Open navigation"
             >
               <Menu className="mx-auto h-5 w-5" />
             </button>
-            <div className="flex-1 sm:hidden" />
-            <div className="ml-auto flex items-center gap-3 sm:gap-5">
-              <button className="relative flex h-10 w-10 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-700 shadow-sm transition hover:bg-slate-50" title="Notifications">
-                <Bell className="mx-auto h-5 w-5" />
-                <span className="absolute right-2 top-2 h-2.5 w-2.5 rounded-full bg-blue-600" />
-              </button>
-              <button className="flex items-center gap-2 rounded-full border border-slate-200 bg-white px-2 py-1.5 shadow-sm transition hover:bg-slate-50">
+            <div className="hidden items-center gap-2 lg:flex">
+              <span className="text-lg font-black text-blue-700">
+                AG<span className="text-blue-600">X</span>
+              </span>
+              <span className="text-xs text-slate-400">|</span>
+              <span className="text-xs font-medium text-slate-500">Vehicle Marketplace</span>
+            </div>
+            <div className="flex-1" />
+            <div className="flex items-center gap-4">
+              <Bell className="h-5 w-5 text-slate-500 hover:text-slate-700 cursor-pointer transition" />
+              <div className="flex items-center gap-2">
                 <img
                   src="https://images.unsplash.com/photo-1494790108377-be9c29b29330?auto=format&fit=crop&w=128&q=80"
                   alt="Suman Shrestha"
-                  className="h-8 w-8 rounded-full object-cover"
+                  className="h-7 w-7 rounded-full object-cover"
                 />
-                <span className="hidden text-left sm:block">
-                  <span className="block text-sm font-semibold text-slate-900">Suman Shrestha</span>
-                </span>
-                <ChevronDown className="h-4 w-4 text-slate-500" />
-              </button>
+                <span className="hidden text-sm font-semibold text-slate-900 sm:block">Suman Shrestha</span>
+              </div>
             </div>
           </header>
 
-          <main className="flex-1 overflow-auto bg-[#f3f7fb] scrollbar-thin">
+          <main className="flex-1 overflow-auto bg-[#f3f7fb] scrollbar-none">
             {children}
           </main>
         </div>

@@ -31,6 +31,7 @@ class SellAgentResponse(BaseModel):
     price_suggestion: Optional[float] = None
     quality_score: Optional[float] = None
     missing_fields: list[str] = Field(default_factory=list)
+    listing_id: Optional[str] = None
 
 
 class AgentRankingRequest(BaseModel):

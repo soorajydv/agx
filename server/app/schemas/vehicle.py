@@ -47,6 +47,7 @@ class VehicleResponse(VehicleBase):
 
 
 class VehicleSearchParams(BaseModel):
+    q: Optional[str] = None
     make: Optional[str] = None
     model: Optional[str] = None
     min_year: Optional[int] = None

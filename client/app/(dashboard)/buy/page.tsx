@@ -9,6 +9,11 @@ import {
   Send,
   SlidersHorizontal,
   Sparkles,
+  Bot,
+  Car,
+  Gauge,
+  Fuel,
+  MapPin,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { buyAgentChat } from "@/lib/api/chat";
@@ -51,22 +56,20 @@ const quickActions = [
   },
 ];
 
+const suggestedPrompts = [
+  { icon: Car, label: "SUV under 50 lakh" },
+  { icon: Gauge, label: "Low mileage automatic" },
+  { icon: Fuel, label: "Diesel SUV" },
+  { icon: MapPin, label: "7 seater family car" },
+];
+
 function formatPrice(value: number, currency?: string) {
   const symbol = currency === "USD" ? "$" : currency === "NPR" ? "Rs." : "Rs.";
   return `${symbol} ${value.toLocaleString("en-IN")}`;
 }
 
 type SuggestionItem = VehicleSuggestion & { vehicle?: Vehicle };
-
-function matchSnippet(text: string, query: string): { before: string; match: string; after: string } {
-  const idx = text.toLowerCase().indexOf(query.toLowerCase());
-  if (idx === -1) return { before: text, match: "", after: "" };
-  return {
-    before: text.slice(0, idx),
-    match: text.slice(idx, idx + query.length),
-    after: text.slice(idx + query.length),
-  };
-}
+type Message = { role: "user" | "assistant"; content: string; suggestions?: SuggestionItem[]; llmAvailable?: boolean };
 
 function formatAIResponse(text: string) {
   const lines = text.split("\n");
@@ -163,18 +166,17 @@ function formatAIResponse(text: string) {
 }
 
 export default function BuyPage() {
-  const [query, setQuery] = useState("");
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
-  const [aiReply, setAiReply] = useState("");
-  const [llmAvailable, setLlmAvailable] = useState<boolean | null>(null);
-  const [suggestions, setSuggestions] = useState<SuggestionItem[]>([]);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [hasStarted, setHasStarted] = useState(false);
   const [allVehicles, setAllVehicles] = useState<{ name: string; year: number; id: string }[]>([]);
   const [debouncedQuery, setDebouncedQuery] = useState("");
   const [showDropdown, setShowDropdown] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
   const inputRef = useRef<HTMLInputElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
+  const bottomRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     searchVehicles({ limit: 200, sort_by: "price", sort_order: "asc" })
@@ -191,11 +193,21 @@ export default function BuyPage() {
   }, []);
 
   useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages, loading]);
+
+  useEffect(() => {
+    if (messages.length > 0 && !hasStarted) {
+      setHasStarted(true);
+    }
+  }, [messages, hasStarted]);
+
+  useEffect(() => {
     const timer = setTimeout(() => {
-      setDebouncedQuery(query);
+      setDebouncedQuery(input);
     }, 200);
     return () => clearTimeout(timer);
-  }, [query]);
+  }, [input]);
 
   const filteredVehicles = useMemo(() => {
     if (!debouncedQuery.trim()) return [];
@@ -224,20 +236,18 @@ export default function BuyPage() {
     const trimmed = searchQuery.trim();
     if (!trimmed || loading) return;
 
-    setQuery(searchQuery);
+    setInput(searchQuery);
     setShowDropdown(false);
     setLoading(true);
-    setAiReply("");
-    setSuggestions([]);
-    setSelectedId(null);
+    setHasStarted(true);
+
+    setMessages((prev) => [...prev, { role: "user", content: trimmed }]);
 
     try {
       const sessionId = `session_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
       const response = await buyAgentChat(sessionId, trimmed);
 
-      setAiReply(response.reply);
-      setLlmAvailable(response.llm_available ?? true);
-
+      let suggestions: SuggestionItem[] = [];
       const unavailable = /not available/i.test(response.reply);
       if (response.suggestions?.length && !unavailable) {
         const results = await Promise.all(
@@ -250,20 +260,30 @@ export default function BuyPage() {
             }
           })
         );
-        const valid = results.filter((s): s is SuggestionItem => !!s.vehicle);
-        setSuggestions(valid);
-        if (valid[0]?.vehicle) {
-          setSelectedId(valid[0].vehicle.id);
-        }
+        suggestions = results.filter((s): s is SuggestionItem => !!s.vehicle);
       }
+
+      setMessages((prev) => [
+        ...prev,
+        {
+          role: "assistant",
+          content: response.reply,
+          suggestions,
+          llmAvailable: response.llm_available ?? true,
+        },
+      ]);
     } catch {
-      setAiReply("Sorry, something went wrong. Please try again.");
+      setMessages((prev) => [
+        ...prev,
+        { role: "assistant", content: "Sorry, something went wrong. Please try again." },
+      ]);
     } finally {
       setLoading(false);
+      setInput("");
     }
   };
 
-  const handleSend = () => handleSearch(query);
+  const handleSend = () => handleSearch(input);
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (!dropdownVisible) {
@@ -286,7 +306,7 @@ export default function BuyPage() {
       case "Enter":
         e.preventDefault();
         if (activeIndex >= 0) {
-          setQuery(filteredVehicles[activeIndex].name);
+          setInput(filteredVehicles[activeIndex].name);
           setShowDropdown(false);
         } else {
           handleSend();
@@ -298,197 +318,278 @@ export default function BuyPage() {
     }
   };
 
+  const showEmptyState = messages.length === 0 && !loading;
+
   return (
     <div className="mx-auto max-w-[1320px] px-4 py-6 sm:px-6 lg:px-8">
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_300px]">
-        <section className="space-y-6">
-          <div className="rounded-lg border border-white bg-white p-6 shadow-sm shadow-slate-900/5">
-            <div className="grid items-center gap-6 lg:grid-cols-[minmax(0,1.1fr)_minmax(260px,0.9fr)]">
-              <div className="space-y-4">
-                <div className="inline-flex items-center gap-2 rounded-full border border-blue-100 bg-blue-50 px-3 py-1 text-xs font-medium text-blue-700">
-                  <Sparkles className="h-3.5 w-3.5" />
-                  AI-powered recommendations
-                </div>
-                <div className="space-y-3">
-                  <h1 className="text-3xl font-black text-slate-900 sm:text-4xl">Buy Vehicles</h1>
-                  <p className="max-w-lg text-sm leading-6 text-slate-600 sm:text-base">
-                    Get personalized vehicle recommendations powered by AI. Just describe what you&apos;re looking for.
-                  </p>
-                </div>
-              </div>
-
-              <div className="relative overflow-hidden rounded-lg border border-blue-100 bg-[linear-gradient(180deg,#eff6ff_0%,#ffffff_72%)] shadow-[0_14px_32px_rgba(15,23,42,0.06)]">
-                <div className="relative h-44 sm:h-48">
-                  <img
-                    src="/carfindlogo.png"
-                    alt="CarFind"
-                    className="absolute inset-0 h-full w-full object-cover"
-                  />
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div className="relative rounded-lg border border-blue-200 bg-white p-3 shadow-sm shadow-slate-900/5">
-            <div className="flex gap-2">
-              <div className="relative flex-1">
-                <input
-                  ref={inputRef}
-                  value={query}
-                  onChange={(e) => {
-                    setQuery(e.target.value);
-                    setShowDropdown(true);
-                  }}
-                  onFocus={() => setShowDropdown(true)}
-                  onKeyDown={handleKeyDown}
-                  className="h-14 w-full rounded-lg border border-blue-200 bg-white px-4 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-blue-300 focus:ring-4 focus:ring-blue-100"
-                  placeholder="Ask anything about vehicles..."
+        <section className="flex h-[calc(100vh-10rem)] flex-col">
+          {showEmptyState ? (
+            <div className="flex flex-1 flex-col items-center justify-center px-4 pb-8">
+              <div className="mb-8 flex flex-col items-center text-center">
+                <img
+                  src="/carfindicon.png"
+                  alt="CarFind"
+                  className="mb-2 h-40 w-40"
                 />
-                {dropdownVisible && (
-                  <div
-                    ref={dropdownRef}
-                    className="absolute left-0 right-0 top-full z-50 mt-1 overflow-hidden rounded-lg border border-slate-200 bg-white shadow-lg"
-                  >
-                    {filteredVehicles.map((v, i) => {
-                      const { before, match, after } = matchSnippet(v.name, debouncedQuery);
-                      return (
-                        <button
-                          key={v.id}
-                          type="button"
-                          onMouseDown={() => {
-                            setQuery(v.name);
-                            setShowDropdown(false);
-                          }}
-                          className={cn(
-                            "flex w-full items-center gap-2 px-4 py-2.5 text-left text-sm transition hover:bg-blue-50",
-                            i === activeIndex ? "bg-blue-50" : ""
-                          )}
-                        >
-                          <Search className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-                          <span className="truncate">
-                            {before}
-                            <mark className="rounded-sm bg-blue-100 text-blue-800">{match}</mark>
-                            {after}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
+                <h1 className="text-3xl font-black tracking-tight text-slate-900">
+                  Find your perfect vehicle
+                </h1>
+                <p className="mt-2 max-w-md text-sm leading-relaxed text-slate-500">
+                  Describe what you&apos;re looking for and I&apos;ll find the best matches from our inventory.
+                </p>
               </div>
-              <button
-                type="button"
-                onClick={handleSend}
-                disabled={loading || !query.trim()}
-                className="flex h-14 w-14 shrink-0 items-center justify-center rounded-lg bg-blue-600 text-white shadow-sm transition hover:bg-blue-500 active:scale-95 disabled:opacity-40"
-              >
-                <Send className="h-5 w-5" />
-              </button>
-            </div>
-          </div>
 
-          {loading && (
-            <div className="flex items-center justify-center py-12">
-              <div className="flex items-center gap-3 text-sm text-slate-500">
-                <div className="flex gap-1">
-                  {[0, 1, 2].map((i) => (
-                    <div
-                      key={i}
-                      className="h-2 w-2 rounded-full bg-blue-400"
-                      style={{ animation: `pulse-dot 1.4s ease-in-out ${i * 0.16}s infinite` }}
-                    />
-                  ))}
-                </div>
-                Searching vehicles...
+              <div className="mb-6 flex w-full max-w-2xl flex-wrap justify-center gap-2">
+                {suggestedPrompts.map((item) => {
+                  const Icon = item.icon;
+                  return (
+                    <button
+                      key={item.label}
+                      type="button"
+                      onClick={() => handleSearch(item.label)}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-600 shadow-sm transition-all hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700"
+                    >
+                      <Icon className="h-3.5 w-3.5" />
+                      {item.label}
+                    </button>
+                  );
+                })}
               </div>
-            </div>
-          )}
 
-          {aiReply && !loading && (
-            <div className="rounded-lg border border-blue-100 bg-blue-50/60 px-5 py-4">
-              <div className="mb-3 flex items-center gap-2">
-                <span className="inline-flex items-center gap-1 rounded-full bg-blue-600 px-2 py-0.5 text-[10px] font-semibold text-white">
-                  <Sparkles className="h-3 w-3" />
-                  AI
-                </span>
-                <span className="text-[10px] font-medium text-blue-500">Powered by RAG</span>
-                {llmAvailable !== null && (
-                  <span className={cn(
-                    "ml-auto inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium",
-                    llmAvailable
-                      ? "bg-green-100 text-green-700"
-                      : "bg-amber-100 text-amber-700"
-                  )}>
-                    <span className={cn(
-                      "h-1.5 w-1.5 rounded-full",
-                      llmAvailable ? "bg-green-500" : "bg-amber-500"
-                    )} />
-                    {llmAvailable ? "AI Online" : "AI Offline"}
-                  </span>
-                )}
-              </div>
-              <div className="prose prose-sm max-w-none prose-headings:text-slate-900 prose-strong:text-slate-900 prose-ul:mt-0">
-                {formatAIResponse(aiReply)}
-              </div>
-            </div>
-          )}
-
-          {suggestions.length > 0 && !loading && (
-            <div className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-[0_12px_32px_rgba(15,23,42,0.08)]">
-              {suggestions.map((item, index) => {
-                const v = item.vehicle!;
-                const isSelected = v.id === selectedId;
-                return (
-                  <button
-                    key={v.id}
-                    type="button"
-                    onClick={() => setSelectedId(v.id)}
-                    className={cn(
-                      "flex w-full items-center gap-3 border-b border-slate-100 px-4 py-3 text-left transition last:border-b-0",
-                      isSelected ? "bg-blue-50/80" : "bg-white hover:bg-slate-50"
-                    )}
-                  >
-                    <img
-                      src={v.images?.[0] || "/placeholder.png"}
-                      alt={`${v.make} ${v.model}`}
-                      className="h-14 w-16 shrink-0 rounded-lg object-cover ring-1 ring-slate-200/70"
-                      loading="lazy"
-                    />
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
-                        <p className="truncate text-sm font-semibold text-slate-900">
-                          {v.year} {v.make} {v.model}
-                        </p>
-                        {index === 0 && (
-                          <span className="rounded-full bg-blue-100 px-2 py-0.5 text-[10px] font-semibold text-blue-700">
-                            Top match
-                          </span>
-                        )}
-                        <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold text-indigo-600">
-                          AI
-                        </span>
+              <div className="w-full max-w-2xl">
+                <div className="relative flex items-end gap-2 rounded-xl border border-slate-200 bg-white p-2 shadow-lg shadow-slate-900/5 transition-all focus-within:border-blue-300 focus-within:shadow-blue-200/30">
+                  <div className="relative flex-1">
+                    <input
+                      ref={inputRef}
+                      value={input}
+                      onChange={(e) => {
+                        setInput(e.target.value);
+                        setShowDropdown(true);
+                      }}
+                      onFocus={() => setShowDropdown(true)}
+                      onKeyDown={handleKeyDown}
+                    placeholder="Ask anything about vehicles..."
+                    className="h-11 w-full rounded-lg border-0 bg-transparent px-3 text-xs placeholder:text-xs sm:text-sm sm:placeholder:text-sm outline-none placeholder:text-slate-400"
+                  />
+                    {dropdownVisible && (
+                      <div
+                        ref={dropdownRef}
+                        className="absolute left-0 right-0 top-full z-50 mt-1 overflow-hidden rounded-lg border border-slate-200 bg-white shadow-lg"
+                      >
+                        {filteredVehicles.map((v, i) => (
+                          <button
+                            key={v.id}
+                            type="button"
+                            onMouseDown={() => {
+                              setInput(v.name);
+                              setShowDropdown(false);
+                            }}
+                            className={cn(
+                              "flex w-full items-center gap-2 px-4 py-2.5 text-left text-sm transition hover:bg-blue-50",
+                              i === activeIndex ? "bg-blue-50" : ""
+                            )}
+                          >
+                            <Search className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                            <span className="truncate">{v.name}</span>
+                          </button>
+                        ))}
                       </div>
-                      <p className="mt-1 truncate text-xs text-slate-500">
-                        {v.fuel_type} &middot; {v.mileage?.toLocaleString()} km &middot; {v.location}
-                      </p>
-                    </div>
-                    <div className="shrink-0 text-right">
-                      <p className="text-sm font-semibold text-slate-900">{formatPrice(v.price, v.currency)}</p>
-                    </div>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleSend}
+                    disabled={!input.trim()}
+                    className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-blue-600 text-white shadow-sm transition-all hover:bg-blue-500 active:scale-95 disabled:opacity-40"
+                  >
+                    <Send className="h-4 w-4" />
                   </button>
-                );
-              })}
+                </div>
+                <p className="mt-3 text-center text-[11px] text-slate-400">
+                  AI responses may not always be 100% accurate. Please verify details before making decisions.
+                </p>
+              </div>
             </div>
-          )}
+          ) : (
+            <div className="flex flex-1 flex-col overflow-hidden">
+              <div className="flex-1 overflow-y-auto scrollbar-none">
+                <div className="mx-auto max-w-3xl space-y-4 px-4 py-6 sm:px-6">
+                  {messages.map((msg, idx) => (
+                    <div key={idx}>
+                      <div className={cn("flex w-full gap-3", msg.role === "user" ? "justify-end" : "justify-start")}>
+                        {msg.role === "assistant" && (
+                          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-blue-100 text-blue-700">
+                            <Bot className="h-5 w-5" />
+                          </div>
+                        )}
+                        <div className={cn("flex max-w-[85%] flex-col sm:max-w-[75%]", msg.role === "user" && "items-end")}>
+                          <div
+                            className={cn(
+                              "rounded-2xl px-4 py-3 text-sm leading-relaxed",
+                              msg.role === "user"
+                                ? "rounded-lg rounded-tr-sm bg-gradient-to-r from-blue-600 to-blue-700 text-white shadow-lg shadow-blue-950/20"
+                                : "rounded-lg rounded-tl-sm border border-slate-200 bg-white text-foreground shadow-sm"
+                            )}
+                          >
+                            {msg.role === "assistant" ? (
+                              <div>
+                                {msg.llmAvailable !== undefined && (
+                                  <div className="mb-2 flex items-center gap-2">
+                                    <span className="inline-flex items-center gap-1 rounded-full bg-blue-600 px-2 py-0.5 text-[10px] font-semibold text-white">
+                                      <Sparkles className="h-3 w-3" />
+                                      AI
+                                    </span>
+                                    <span className="text-[10px] font-medium text-blue-500">Powered by RAG</span>
+                                    <span className={cn(
+                                      "ml-auto inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium",
+                                      msg.llmAvailable
+                                        ? "bg-green-100 text-green-700"
+                                        : "bg-amber-100 text-amber-700"
+                                    )}>
+                                      <span className={cn(
+                                        "h-1.5 w-1.5 rounded-full",
+                                        msg.llmAvailable ? "bg-green-500" : "bg-amber-500"
+                                      )} />
+                                      {msg.llmAvailable ? "AI Online" : "AI Offline"}
+                                    </span>
+                                  </div>
+                                )}
+                                <div className="prose prose-sm max-w-none prose-headings:text-slate-900 prose-strong:text-slate-900 prose-ul:mt-0">
+                                  {formatAIResponse(msg.content)}
+                                </div>
+                              </div>
+                            ) : (
+                              <p className="whitespace-pre-wrap">{msg.content}</p>
+                            )}
+                          </div>
+                        </div>
+                        {msg.role === "user" && (
+                          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-slate-900 text-white">
+                            <span className="text-xs font-bold">U</span>
+                          </div>
+                        )}
+                      </div>
 
-          {!loading && !aiReply && !suggestions.length && (
-            <p className="pt-1 text-center text-xs text-slate-500">
-              AI responses may not always be 100% accurate. Please verify details before making decisions.
-            </p>
+                      {(msg as any).suggestions?.length > 0 && (
+                        <div className="ml-12 mt-2 overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
+                          {(msg as any).suggestions.map((item: SuggestionItem, index: number) => {
+                            const v = item.vehicle!;
+                            return (
+                              <div
+                                key={v.id}
+                                className="flex items-center gap-3 border-b border-slate-100 px-4 py-3 last:border-b-0"
+                              >
+                                <img
+                                  src={v.images?.[0] || "/placeholder.png"}
+                                  alt={`${v.make} ${v.model}`}
+                                  className="h-14 w-16 shrink-0 rounded-lg object-cover ring-1 ring-slate-200/70"
+                                  loading="lazy"
+                                />
+                                <div className="min-w-0 flex-1">
+                                  <div className="flex items-center gap-2">
+                                    <p className="truncate text-sm font-semibold text-slate-900">
+                                      {v.year} {v.make} {v.model}
+                                    </p>
+                                    {index === 0 && (
+                                      <span className="rounded-full bg-blue-100 px-2 py-0.5 text-[10px] font-semibold text-blue-700">
+                                        Top match
+                                      </span>
+                                    )}
+                                  </div>
+                                  <p className="mt-1 truncate text-xs text-slate-500">
+                                    {v.fuel_type} &middot; {v.mileage?.toLocaleString()} km &middot; {v.location}
+                                  </p>
+                                </div>
+                                <div className="shrink-0 text-right">
+                                  <p className="text-sm font-semibold text-slate-900">{formatPrice(v.price, v.currency)}</p>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+
+                  {loading && (
+                    <div className="flex w-full gap-3">
+                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-blue-100 text-blue-700">
+                        <Bot className="h-5 w-5" />
+                      </div>
+                      <div className="rounded-lg rounded-tl-sm border border-slate-200 bg-white px-5 py-4 shadow-sm">
+                        <div className="flex gap-1.5">
+                          {[0, 1, 2].map((i) => (
+                            <div
+                              key={i}
+                              className="h-2 w-2 rounded-full bg-blue-400"
+                              style={{ animation: `pulse-dot 1.4s ease-in-out ${i * 0.16}s infinite` }}
+                            />
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  <div ref={bottomRef} />
+                </div>
+              </div>
+
+              <div className="border-t border-slate-200 bg-white px-4 py-3 sm:px-6 sm:py-4">
+                <div className="mx-auto flex w-full max-w-3xl items-end gap-2">
+                  <div className="relative flex-1">
+                    <input
+                      ref={inputRef}
+                      value={input}
+                      onChange={(e) => {
+                        setInput(e.target.value);
+                        setShowDropdown(true);
+                      }}
+                      onFocus={() => setShowDropdown(true)}
+                      onKeyDown={handleKeyDown}
+                      placeholder="Ask anything about vehicles..."
+                      className="h-11 w-full rounded-lg border border-slate-200 bg-white px-4 text-xs placeholder:text-xs sm:text-sm sm:placeholder:text-sm outline-none transition-all placeholder:text-slate-400 focus:border-blue-300 focus:ring-4 focus:ring-blue-500/10"
+                    />
+                    {dropdownVisible && (
+                      <div
+                        ref={dropdownRef}
+                        className="absolute bottom-full left-0 right-0 z-50 mb-1 overflow-hidden rounded-lg border border-slate-200 bg-white shadow-lg"
+                      >
+                        {filteredVehicles.map((v, i) => (
+                          <button
+                            key={v.id}
+                            type="button"
+                            onMouseDown={() => {
+                              setInput(v.name);
+                              setShowDropdown(false);
+                            }}
+                            className={cn(
+                              "flex w-full items-center gap-2 px-4 py-2.5 text-left text-sm transition hover:bg-blue-50",
+                              i === activeIndex ? "bg-blue-50" : ""
+                            )}
+                          >
+                            <Search className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                            <span className="truncate">{v.name}</span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleSend}
+                    disabled={!input.trim() || loading}
+                    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-blue-600 text-white shadow-sm transition-all hover:bg-blue-500 active:scale-95 disabled:opacity-40"
+                  >
+                    <Send className="h-5 w-5" />
+                  </button>
+                </div>
+              </div>
+            </div>
           )}
         </section>
 
-        <aside className="space-y-5">
+        <aside className="hidden space-y-5 xl:block">
           <div className="rounded-lg border border-slate-200 bg-white p-5 shadow-sm shadow-slate-900/5">
             <h2 className="text-sm font-semibold text-slate-900">Quick Actions</h2>
             <div className="mt-4 divide-y divide-slate-100">

@@ -10,7 +10,7 @@ from app.schemas.agent import (
 )
 from app.core.dependencies import get_optional_user
 from app.core.security import TokenPayload
-from app.agents.orchestrator import AgentOrchestrator
+from app.agents.orchestrator import get_orchestrator
 
 router = APIRouter()
 
@@ -20,7 +20,7 @@ async def buy_agent(
     body: BuyAgentRequest,
     current_user: TokenPayload | None = Depends(get_optional_user),
 ):
-    orchestrator = AgentOrchestrator()
+    orchestrator = get_orchestrator()
     result = await orchestrator.process(
         agent_type="buy",
         session_id=body.session_id,
@@ -35,7 +35,7 @@ async def sell_agent(
     body: SellAgentRequest,
     current_user: TokenPayload | None = Depends(get_optional_user),
 ):
-    orchestrator = AgentOrchestrator()
+    orchestrator = get_orchestrator()
     result = await orchestrator.process(
         agent_type="sell",
         session_id=body.session_id,

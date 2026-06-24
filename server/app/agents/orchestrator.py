@@ -10,6 +10,16 @@ from app.telemetry.logger import get_logger
 logger = get_logger(__name__)
 
 
+_orchestrator: AgentOrchestrator | None = None
+
+
+def get_orchestrator() -> AgentOrchestrator:
+    global _orchestrator
+    if _orchestrator is None:
+        _orchestrator = AgentOrchestrator()
+    return _orchestrator
+
+
 class AgentOrchestrator:
     def __init__(self) -> None:
         self._llm_client = LangChainLLMClient()

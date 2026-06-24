@@ -208,14 +208,17 @@ class SellAgentTools:
                 mm = re.search(pat, text, re.IGNORECASE)
                 if mm:
                     val = mm.group(1).strip()
+                    # Strip trailing year if accidentally captured, e.g. "Corolla 2023"
+                    val = re.sub(r"\s+(19[4-9]\d|20[0-2]\d)$", "", val)
                     if len(val) > 1 and not any(kw in val.lower() for kw in ["with", "and", "for", "under", "for"]):
                         data.model = val
                         break
 
-        # Mileage: "X miles/mi/km" or "mileage: X"
+        # Mileage: "X miles/mi/km" or "mileage: X" or "Xkm" (no space)
         mileage_pats = [
             r"(?:mileage|miles|mi|km|kilometers?|odometer)\s*(?:is|:)?\s*(\d[\d,]*)\s*(?:miles|mi|km)?",
-            r"(\d[\d,]*)\s*(?:miles|mi)\b",
+            r"(?<!\d)(\d{4,6})\s*(?:miles|mi|km)\b(?!\s*per)",
+            r"(?<!\d)(\d{4,6})km(?!\w)",
         ]
         for pat in mileage_pats:
             m = re.search(pat, text, re.IGNORECASE)

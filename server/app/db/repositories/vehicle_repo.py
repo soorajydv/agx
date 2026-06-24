@@ -15,6 +15,7 @@ class VehicleRepository(BaseRepository[Vehicle]):
 
     async def search(
         self,
+        q: Optional[str] = None,
         make: Optional[str] = None,
         model: Optional[str] = None,
         min_year: Optional[int] = None,
@@ -34,6 +35,13 @@ class VehicleRepository(BaseRepository[Vehicle]):
     ) -> tuple[list[Vehicle], int]:
         conditions = [Vehicle.status == status]
 
+        if q:
+            q_filter = or_(
+                Vehicle.make.ilike(f"%{q}%"),
+                Vehicle.model.ilike(f"%{q}%"),
+                Vehicle.location.ilike(f"%{q}%"),
+            )
+            conditions.append(q_filter)
         if make:
             conditions.append(Vehicle.make.ilike(f"%{make}%"))
         if model:
