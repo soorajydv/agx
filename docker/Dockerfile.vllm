@@ -1,0 +1,32 @@
+FROM nvidia/cuda:12.4.0-devel-ubuntu22.04
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    python3 python3-pip git && rm -rf /var/lib/apt/lists/*
+
+RUN pip install --no-cache-dir vllm==0.6.3
+
+ENV MODEL_NAME=meta-llama/Llama-3.1-8B-Instruct
+ENV TENSOR_PARALLEL_SIZE=1
+ENV GPU_MEMORY_UTILIZATION=0.9
+ENV MAX_MODEL_LEN=8192
+ENV DTYPE=auto
+ENV VLLM_DEVICE=auto
+
+EXPOSE 8001
+
+CMD ["sh", "-c", "DEVICE=$VLLM_DEVICE; \
+    if [ \"$DEVICE\" = \"auto\" ]; then \
+      if command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi -L >/dev/null 2>&1; then DEVICE=cuda; else DEVICE=cpu; fi; \
+    fi; \
+    GPU_ARGS=\"\"; \
+    if [ \"$DEVICE\" = \"cuda\" ]; then \
+      GPU_ARGS=\"--tensor-parallel-size $TENSOR_PARALLEL_SIZE --gpu-memory-utilization $GPU_MEMORY_UTILIZATION\"; \
+    fi; \
+    vllm serve $MODEL_NAME \
+      --host 0.0.0.0 \
+      --port 8001 \
+      --device $DEVICE \
+      $GPU_ARGS \
+      --max-model-len $MAX_MODEL_LEN \
+      --dtype $DTYPE \
+      --api-key vllm-local-key"]

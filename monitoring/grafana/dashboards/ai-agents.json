@@ -1,0 +1,46 @@
+{
+  "title": "AI Agent Performance",
+  "version": 1,
+  "panels": [
+    {
+      "title": "Agent Request Rate",
+      "type": "graph",
+      "targets": [
+        {
+          "expr": "rate(agent_requests_total[5m])",
+          "legendFormat": "{{agent_type}} {{status}}"
+        }
+      ]
+    },
+    {
+      "title": "LLM Inference Latency",
+      "type": "graph",
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, rate(llm_inference_duration_seconds_bucket[5m]))",
+          "legendFormat": "{{model}} {{agent_type}}"
+        }
+      ]
+    },
+    {
+      "title": "Token Usage",
+      "type": "graph",
+      "targets": [
+        {
+          "expr": "rate(llm_tokens_total[5m])",
+          "legendFormat": "{{model}} {{token_type}}"
+        }
+      ]
+    },
+    {
+      "title": "Agent Response Distribution",
+      "type": "heatmap",
+      "targets": [
+        {
+          "expr": "rate(agent_requests_total[5m])",
+          "legendFormat": "{{agent_type}}"
+        }
+      ]
+    }
+  ]
+}

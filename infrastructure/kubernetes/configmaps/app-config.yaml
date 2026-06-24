@@ -1,0 +1,26 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: agx-config
+  namespace: agx
+data:
+  ENVIRONMENT: "production"
+  DEBUG: "false"
+  LOG_JSON: "true"
+  RATE_LIMIT_ENABLED: "true"
+  NEXT_PUBLIC_API_URL: "https://api.agx.example.com/api/v1"
+  APP_NAME: "AI Vehicle Marketplace"
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: agx-secrets
+  namespace: agx
+type: Opaque
+stringData:
+  DATABASE_URL: "postgresql+asyncpg://agx:${POSTGRES_PASSWORD}@postgres:5432/agx"
+  REDIS_URL: "redis://redis:6379/0"
+  JWT_SECRET_KEY: "${JWT_SECRET_KEY}"
+  SENTRY_DSN: "${SENTRY_DSN}"
+  CELERY_BROKER_URL: "redis://redis:6379/1"
+  CELERY_RESULT_BACKEND: "redis://redis:6379/2"

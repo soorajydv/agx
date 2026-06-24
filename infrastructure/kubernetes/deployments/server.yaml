@@ -1,0 +1,84 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: agx-server
+  namespace: agx
+  labels:
+    app: agx-server
+    tier: backend
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: agx-server
+  template:
+    metadata:
+      labels:
+        app: agx-server
+        tier: backend
+    spec:
+      containers:
+        - name: server
+          image: agx/server:latest
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 8000
+              protocol: TCP
+          envFrom:
+            - configMapRef:
+                name: agx-config
+            - secretRef:
+                name: agx-secrets
+          resources:
+            requests:
+              cpu: "500m"
+              memory: "512Mi"
+            limits:
+              cpu: "2"
+              memory: "2Gi"
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            initialDelaySeconds: 30
+            periodSeconds: 15
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            initialDelaySeconds: 5
+            periodSeconds: 10
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: agx-celery-worker
+  namespace: agx
+  labels:
+    app: agx-celery
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: agx-celery
+  template:
+    metadata:
+      labels:
+        app: agx-celery
+    spec:
+      containers:
+        - name: worker
+          image: agx/server:latest
+          command: ["celery", "-A", "app.tasks.celery_app", "worker", "--loglevel=info", "--concurrency=4"]
+          envFrom:
+            - configMapRef:
+                name: agx-config
+            - secretRef:
+                name: agx-secrets
+          resources:
+            requests:
+              cpu: "250m"
+              memory: "256Mi"
+            limits:
+              cpu: "1"
+              memory: "1Gi"
