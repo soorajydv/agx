@@ -1,0 +1,29 @@
+{
+  "name": "agx",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "bash scripts/setup.sh",
+    "dev:build": "docker compose -f docker/docker-compose.dev.yml up --build",
+    "dev:detach": "docker compose -f docker/docker-compose.dev.yml up -d",
+    "dev:down": "docker compose -f docker/docker-compose.dev.yml down",
+    "prod": "docker compose -f docker/docker-compose.prod.yml up -d",
+    "prod:build": "docker compose -f docker/docker-compose.prod.yml up -d --build",
+    "prod:down": "docker compose -f docker/docker-compose.prod.yml down",
+    "prod:logs": "docker compose -f docker/docker-compose.prod.yml logs -f",
+    "migrate": "docker compose -f docker/docker-compose.dev.yml exec server alembic upgrade head",
+    "seed": "docker compose -f docker/docker-compose.dev.yml exec server python scripts/seed.py",
+    "seed:quick": "docker compose -f docker/docker-compose.dev.yml exec server python scripts/seed.py --quick",
+    "seed:csv": "docker compose -f docker/docker-compose.dev.yml exec server python scripts/seed_from_csv.py",
+    "sync-qdrant": "docker compose -f docker/docker-compose.dev.yml exec server python -m scripts.sync_qdrant",
+    "test": "docker compose -f docker/docker-compose.dev.yml exec server pytest",
+    "lint:server": "docker compose -f docker/docker-compose.dev.yml exec server ruff check .",
+    "lint:client": "cd client && npm run lint",
+    "lint": "npm run lint:server && npm run lint:client",
+    "clean": "docker compose -f docker/docker-compose.dev.yml down -v && docker compose -f docker/docker-compose.prod.yml down -v && docker system prune -f"
+  },
+  "dependencies": {
+    "@huggingface/hub": "^2.13.2"
+  }
+}

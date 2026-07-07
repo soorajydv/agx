@@ -61,7 +61,7 @@ echo ""
 # ─── Docker Compose ──────────────────────────────────────────────
 log "Starting services..."
 
-COMPOSE_CMD="docker compose"
+COMPOSE_CMD="docker compose -p agx"
 COMPOSE_FILE="docker/docker-compose.dev.yml"
 
 $COMPOSE_CMD -f "$COMPOSE_FILE" up -d 2>&1 || err "Failed to start Docker Compose"
@@ -143,11 +143,26 @@ echo ""
 
 # ─── vLLM model check ────────────────────────────────────────────
 log "Checking vLLM..."
-VLLM_HEALTH=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:8001/v1/models 2>/dev/null || echo "000")
-if [ "$VLLM_HEALTH" = "200" ]; then
+wait_for_vllm() {
+  local max=180
+  local count=0
+  while [ $count -lt $max ]; do
+    local status=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:8001/v1/models 2>/dev/null || echo "000")
+    if [ "$status" = "200" ]; then
+      return 0
+    fi
+    local remaining=$((max - count))
+    warn "vLLM not ready yet (HTTP $status). retrying in 5s... [$((count+1))/180]"
+    sleep 5
+    count=$((count + 1))
+  done
+  return 1
+}
+
+if wait_for_vllm; then
   ok "vLLM is online"
 else
-  warn "vLLM is starting (model download may take several minutes on first run)"
+  warn "vLLM did not become ready within 15 minutes. model download may still be in progress."
   warn "The app will fall back to offline mode until vLLM is ready"
 fi
 

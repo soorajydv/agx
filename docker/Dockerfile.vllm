@@ -1,32 +1,28 @@
-FROM nvidia/cuda:12.4.0-devel-ubuntu22.04
+FROM python:3.10-slim
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    python3 python3-pip git && rm -rf /var/lib/apt/lists/*
+    git curl libgomp1 && rm -rf /var/lib/apt/lists/*
 
-RUN pip install --no-cache-dir vllm==0.6.3
+RUN python -m pip install --upgrade pip setuptools wheel
+RUN pip install --no-cache-dir numpy==1.26.4
+RUN pip install --no-cache-dir torch==2.4.0 -f https://download.pytorch.org/whl/cpu/torch_stable.html
+RUN pip install --no-cache-dir transformers==4.40.2
+RUN pip install --no-cache-dir vllm==0.5.4
 
 ENV MODEL_NAME=meta-llama/Llama-3.1-8B-Instruct
+ENV VLLM_API_KEY=vllm-local-key
 ENV TENSOR_PARALLEL_SIZE=1
 ENV GPU_MEMORY_UTILIZATION=0.9
 ENV MAX_MODEL_LEN=8192
 ENV DTYPE=auto
-ENV VLLM_DEVICE=auto
+ENV VLLM_DEVICE=cpu
 
 EXPOSE 8001
 
-CMD ["sh", "-c", "DEVICE=$VLLM_DEVICE; \
-    if [ \"$DEVICE\" = \"auto\" ]; then \
-      if command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi -L >/dev/null 2>&1; then DEVICE=cuda; else DEVICE=cpu; fi; \
-    fi; \
-    GPU_ARGS=\"\"; \
-    if [ \"$DEVICE\" = \"cuda\" ]; then \
-      GPU_ARGS=\"--tensor-parallel-size $TENSOR_PARALLEL_SIZE --gpu-memory-utilization $GPU_MEMORY_UTILIZATION\"; \
-    fi; \
-    vllm serve $MODEL_NAME \
+CMD ["sh", "-c", "exec vllm serve \"$MODEL_NAME\" \
       --host 0.0.0.0 \
       --port 8001 \
-      --device $DEVICE \
-      $GPU_ARGS \
-      --max-model-len $MAX_MODEL_LEN \
-      --dtype $DTYPE \
-      --api-key vllm-local-key"]
+      --device \"${VLLM_DEVICE:-cpu}\" \
+      --max-model-len \"${MAX_MODEL_LEN:-8192}\" \
+      --dtype \"${DTYPE:-auto}\" \
+      --api-key \"$VLLM_API_KEY\""]

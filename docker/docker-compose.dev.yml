@@ -101,30 +101,23 @@ services:
       - server
 
   vllm:
-    image: vllm/vllm-openai:latest
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.vllm
     ports:
       - "8001:8001"
+    env_file:
+      - ../.env
     environment:
-      MODEL_NAME: meta-llama/Llama-3.1-8B-Instruct
-      VLLM_DEVICE: cpu
+      MODEL_NAME: ${VLLM_MODEL:-meta-llama/Llama-3.1-8B-Instruct}
+      VLLM_API_KEY: ${VLLM_API_KEY:-vllm-local-key}
+      VLLM_DEVICE: ${VLLM_DEVICE:-cpu}
       CUDA_VISIBLE_DEVICES: ""
       CUDA_HOME: ""
-    command:
-      - vllm
-      - serve
-      - meta-llama/Llama-3.1-8B-Instruct
-      - "--host"
-      - "0.0.0.0"
-      - "--port"
-      - "8001"
-      - "--device"
-      - "cpu"
-      - "--dtype"
-      - "float32"
-      - "--max-model-len"
-      - "4096"
-      - "--api-key"
-      - "vllm-local-key"
+      TENSOR_PARALLEL_SIZE: 1
+      GPU_MEMORY_UTILIZATION: 0.9
+      MAX_MODEL_LEN: ${VLLM_MAX_TOKENS:-4096}
+    restart: unless-stopped
 
 volumes:
   postgres_data:
