@@ -34,20 +34,19 @@ async def handle_websocket_chat(
             await manager.send_typing_indicator(session_id, agent_type, True)
 
             try:
-                async for chunk in orchestrator.process_stream(
-                    agent_type=agent_type,
-                    session_id=session_id,
-                    message=message,
-                    user_id=user_id,
-                ):
-                    await manager.send_stream_chunk(session_id, agent_type, chunk)
-
+                # Run the agent once. (Previously the message was processed
+                # twice - once via process_stream, then again via process -
+                # doubling LLM calls and duplicating the conversation history.
+                # The agents' process_stream just wraps process anyway.)
                 result = await orchestrator.process(
                     agent_type=agent_type,
                     session_id=session_id,
                     message=message,
                     user_id=user_id,
                 )
+                reply = result.get("reply", "")
+                if reply:
+                    await manager.send_stream_chunk(session_id, agent_type, reply)
                 await manager.send_complete(session_id, agent_type, result)
             except Exception as e:
                 logger.error(

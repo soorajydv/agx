@@ -19,6 +19,8 @@ from app.agents.buy_agent.prompts import (
 )
 from app.agents.buy_agent.schemas import UserPreferences, RankedVehicle
 from app.agents.buy_agent.tools import BuyAgentTools
+from app.core.config import settings
+from app.core.money import parse_budget
 from app.db.repositories.vehicle_repo import VehicleRepository
 from app.db.session import async_session_factory
 from app.services.llm.langchain_client import LangChainLLMClient
@@ -66,6 +68,21 @@ def _make_initial_state(
         "done": False,
         "_inventory_context": None,
     }
+
+
+def _top_ranked(vehicles: list[dict], rankings: list[dict], limit: int) -> list[dict]:
+    """Order vehicles by their ranking score (best first) and keep the top `limit`.
+    Ranking ids may be full UUIDs or 8-char prefixes (LLM ranking)."""
+    if not rankings:
+        return vehicles[:limit]
+    score: dict[str, float] = {}
+    for r in rankings:
+        rid = str(r.get("vehicle_id", ""))
+        for v in vehicles:
+            if v["id"] == rid or (len(rid) >= 8 and v["id"].startswith(rid)):
+                score.setdefault(v["id"], float(r.get("score", 0)))
+    ordered = sorted(vehicles, key=lambda v: score.get(v["id"], float("-inf")), reverse=True)
+    return ordered[:limit]
 
 
 def _json_from_llm(text: str) -> dict | None:
@@ -154,8 +171,8 @@ class BuyAgentGraph:
                     val = getattr(keyword_prefs, field)
                     if val is not None:
                         setattr(merged, field, val)
-                return {"preferences": merged.model_dump(exclude_none=True)}
-            return {"preferences": previous.model_dump(exclude_none=True)}
+                return {"preferences": self._apply_explicit_budget(merged, state["message"])}
+            return {"preferences": self._apply_explicit_budget(previous, state["message"])}
 
         current = UserPreferences(**extracted)
 
@@ -165,7 +182,20 @@ class BuyAgentGraph:
             if new_val is not None:
                 setattr(merged, field, new_val)
 
-        return {"preferences": merged.model_dump(exclude_none=True)}
+        return {"preferences": self._apply_explicit_budget(merged, state["message"])}
+
+    @staticmethod
+    def _apply_explicit_budget(prefs: UserPreferences, message: str) -> dict:
+        """An explicit amount in the message ("under 30 lakh") overrides the
+        LLM's budget - small local models often get lakh/crore math wrong."""
+        budget = parse_budget(message)
+        if budget:
+            lo, hi = budget
+            if lo is not None:
+                prefs.budget_min = lo
+            if hi is not None:
+                prefs.budget_max = hi
+        return prefs.model_dump(exclude_none=True)
 
     async def _llm_extract(self, message: str) -> dict | None:
         try:
@@ -297,9 +327,10 @@ class BuyAgentGraph:
         if not vehicles:
             return {"rankings": []}
 
-        llm_rankings = await self._llm_rank(vehicles, prefs)
-        if llm_rankings:
-            return {"rankings": [r.model_dump() for r in llm_rankings]}
+        if settings.llm_ranking_enabled:
+            llm_rankings = await self._llm_rank(vehicles, prefs)
+            if llm_rankings:
+                return {"rankings": [r.model_dump() for r in llm_rankings]}
 
         rankings = self._tools.rank_vehicles(vehicles, prefs)
         return {"rankings": [r.model_dump() for r in rankings]}
@@ -367,8 +398,7 @@ class BuyAgentGraph:
 
     async def _generate_response(self, state: AgentState) -> dict:
         prefs = UserPreferences(**state["preferences"])
-        vehicles = state["search_results"]
-        rankings = state["rankings"]
+        vehicles = _top_ranked(state["search_results"], state["rankings"], settings.llm_context_vehicles)
         context = build_context_block(
             vehicles,
             inventory_context=state.get("_inventory_context"),
