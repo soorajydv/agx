@@ -14,11 +14,13 @@ import {
   Gauge,
   Fuel,
   MapPin,
+  X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { buyAgentChat } from "@/lib/api/chat";
+import { createWebSocket } from "@/lib/api/chat";
 import { getVehicle, searchVehicles } from "@/lib/api/vehicles";
 import { Vehicle, VehicleSuggestion } from "@/types";
+import { AIResponse } from "@/components/chat/AIResponse";
 
 const suggestedSearches = [
   "SUV under 50 lakh",
@@ -169,14 +171,27 @@ export default function BuyPage() {
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
+  const [streamContent, setStreamContent] = useState("");
+  const [streamStatus, setStreamStatus] = useState("Connecting to AI...");
+  const [streamChunkCount, setStreamChunkCount] = useState(0);
   const [hasStarted, setHasStarted] = useState(false);
   const [allVehicles, setAllVehicles] = useState<{ name: string; year: number; id: string }[]>([]);
   const [debouncedQuery, setDebouncedQuery] = useState("");
   const [showDropdown, setShowDropdown] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
+  const [selectedVehicle, setSelectedVehicle] = useState<Vehicle | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
+  const socketRef = useRef<WebSocket | null>(null);
+  const streamContentRef = useRef("");
+  const sessionIdRef = useRef(`session_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`);
+
+  useEffect(() => {
+    return () => {
+      socketRef.current?.close();
+    };
+  }, []);
 
   useEffect(() => {
     searchVehicles({ limit: 200, sort_by: "price", sort_order: "asc" })
@@ -194,7 +209,7 @@ export default function BuyPage() {
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages, loading]);
+  }, [messages, loading, streamContent]);
 
   useEffect(() => {
     if (messages.length > 0 && !hasStarted) {
@@ -243,44 +258,103 @@ export default function BuyPage() {
 
     setMessages((prev) => [...prev, { role: "user", content: trimmed }]);
 
-    try {
-      const sessionId = `session_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
-      const response = await buyAgentChat(sessionId, trimmed);
+    streamContentRef.current = "";
+    setStreamContent("");
+    setStreamChunkCount(0);
+    setStreamStatus("Connecting to AI...");
+    setInput("");
 
+    const token = typeof window !== "undefined" ? localStorage.getItem("access_token") || undefined : undefined;
+    const socket = createWebSocket("buy", sessionIdRef.current, token);
+    socketRef.current?.close();
+    socketRef.current = socket;
+
+    const finishWithError = () => {
+      setMessages((prev) => [
+        ...prev,
+        { role: "assistant", content: "Sorry, something went wrong. Please try again." },
+      ]);
+      streamContentRef.current = "";
+      setStreamContent("");
+      setStreamStatus("Unable to connect");
+      setLoading(false);
+    };
+
+    socket.onopen = () => {
+      setStreamStatus("Searching inventory...");
+      socket.send(JSON.stringify({
+        type: "message",
+        payload: { content: trimmed },
+        session_id: sessionIdRef.current,
+      }));
+    };
+
+    socket.onerror = finishWithError;
+    socket.onclose = () => {
+      socketRef.current = null;
+    };
+
+    socket.onmessage = async (event: MessageEvent) => {
+      const data = JSON.parse(event.data) as {
+        type: string;
+        payload: Record<string, unknown>;
+      };
+
+      if (data.type === "stream_chunk") {
+        const chunk = String(data.payload.content || "");
+        streamContentRef.current += chunk;
+        setStreamChunkCount((count) => count + 1);
+        setStreamStatus("Streaming response...");
+        setStreamContent(streamContentRef.current);
+        return;
+      }
+
+      if (data.type === "error") {
+        finishWithError();
+        socket.close();
+        return;
+      }
+
+      if (data.type !== "complete") return;
+
+      const reply = String(data.payload.reply || "");
+      const streamedReply = streamContentRef.current;
+      const finalReply = reply || streamedReply;
+      const rawSuggestions = Array.isArray(data.payload.suggestions)
+        ? data.payload.suggestions as Array<{ id: string; score: number; reasoning: string }>
+        : [];
       let suggestions: SuggestionItem[] = [];
-      const unavailable = /not available/i.test(response.reply);
-      if (response.suggestions?.length && !unavailable) {
+
+      if (rawSuggestions.length && !/not available/i.test(finalReply)) {
         const results = await Promise.all(
-          response.suggestions.map(async (s) => {
+          rawSuggestions.map(async (suggestion) => {
             try {
-              const vehicle = await getVehicle(s.id);
-              return { ...s, vehicle };
+              const vehicle = await getVehicle(suggestion.id);
+              return { ...suggestion, vehicle };
             } catch {
-              return { ...s, vehicle: undefined };
+              return { ...suggestion, vehicle: undefined };
             }
           })
         );
-        suggestions = results.filter((s): s is SuggestionItem => !!s.vehicle);
+        suggestions = results.filter((item): item is SuggestionItem => !!item.vehicle);
       }
 
       setMessages((prev) => [
         ...prev,
         {
           role: "assistant",
-          content: response.reply,
+          content: finalReply,
           suggestions,
-          llmAvailable: response.llm_available ?? true,
+          llmAvailable: Boolean(data.payload.llm_available ?? true),
         },
       ]);
-    } catch {
-      setMessages((prev) => [
-        ...prev,
-        { role: "assistant", content: "Sorry, something went wrong. Please try again." },
-      ]);
-    } finally {
+      streamContentRef.current = "";
+      setStreamContent("");
+      setStreamStatus("");
+      setStreamChunkCount(0);
       setLoading(false);
-      setInput("");
-    }
+      socket.close();
+    };
   };
 
   const handleSend = () => handleSearch(input);
@@ -455,9 +529,7 @@ export default function BuyPage() {
                                     </span>
                                   </div>
                                 )}
-                                <div className="prose prose-sm max-w-none prose-headings:text-slate-900 prose-strong:text-slate-900 prose-ul:mt-0">
-                                  {formatAIResponse(msg.content)}
-                                </div>
+                                <AIResponse text={msg.content} />
                               </div>
                             ) : (
                               <p className="whitespace-pre-wrap">{msg.content}</p>
@@ -476,16 +548,12 @@ export default function BuyPage() {
                           {(msg as any).suggestions.map((item: SuggestionItem, index: number) => {
                             const v = item.vehicle!;
                             return (
-                              <div
+                              <button
                                 key={v.id}
-                                className="flex items-center gap-3 border-b border-slate-100 px-4 py-3 last:border-b-0"
+                                type="button"
+                                onClick={() => setSelectedVehicle(v)}
+                                className="group flex w-full items-center gap-3 border-b border-slate-100 px-4 py-3 text-left transition hover:bg-blue-50/50 last:border-b-0"
                               >
-                                <img
-                                  src={v.images?.[0] || "/placeholder.png"}
-                                  alt={`${v.make} ${v.model}`}
-                                  className="h-14 w-16 shrink-0 rounded-lg object-cover ring-1 ring-slate-200/70"
-                                  loading="lazy"
-                                />
                                 <div className="min-w-0 flex-1">
                                   <div className="flex items-center gap-2">
                                     <p className="truncate text-sm font-semibold text-slate-900">
@@ -504,7 +572,8 @@ export default function BuyPage() {
                                 <div className="shrink-0 text-right">
                                   <p className="text-sm font-semibold text-slate-900">{formatPrice(v.price, v.currency)}</p>
                                 </div>
-                              </div>
+                                <ChevronRight className="h-4 w-4 shrink-0 text-slate-300 transition group-hover:text-blue-500" />
+                              </button>
                             );
                           })}
                         </div>
@@ -512,12 +581,34 @@ export default function BuyPage() {
                     </div>
                   ))}
 
-                  {loading && (
+                  {loading && streamContent && (
+                    <div className="flex w-full gap-3">
+                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-blue-100 text-blue-700">
+                        <Bot className="h-5 w-5" />
+                      </div>
+                      <div className="max-w-[85%] rounded-lg rounded-tl-sm border border-slate-200 bg-white px-4 py-3 text-sm text-foreground shadow-sm sm:max-w-[75%]">
+                        <div className="mb-2 flex items-center gap-2">
+                          <span className="inline-flex items-center gap-1 rounded-full bg-blue-600 px-2 py-0.5 text-[10px] font-semibold text-white">
+                            <Sparkles className="h-3 w-3" />
+                            AI
+                          </span>
+                          <span className="text-[10px] font-medium text-blue-500">
+                            {streamStatus} {streamChunkCount > 0 && `· ${streamChunkCount} chunks received`}
+                          </span>
+                        </div>
+                        <AIResponse text={streamContent} />
+                        <span className="mt-1 inline-block h-4 w-1 animate-pulse rounded-sm bg-blue-500 align-middle" aria-label="Response streaming" />
+                      </div>
+                    </div>
+                  )}
+
+                  {loading && !streamContent && (
                     <div className="flex w-full gap-3">
                       <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-blue-100 text-blue-700">
                         <Bot className="h-5 w-5" />
                       </div>
                       <div className="rounded-lg rounded-tl-sm border border-slate-200 bg-white px-5 py-4 shadow-sm">
+                        <div className="mb-2 text-[11px] font-medium text-blue-500">{streamStatus}</div>
                         <div className="flex gap-1.5">
                           {[0, 1, 2].map((i) => (
                             <div
@@ -632,6 +723,56 @@ export default function BuyPage() {
           </div>
         </aside>
       </div>
+
+      {selectedVehicle && (
+        <div
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-sm"
+          role="presentation"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setSelectedVehicle(null);
+          }}
+        >
+          <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white shadow-2xl">
+            <div className="flex items-start justify-between border-b border-slate-100 px-5 py-4">
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-[0.16em] text-blue-600">Vehicle details</p>
+                <h2 className="mt-1 text-xl font-bold text-slate-900">
+                  {selectedVehicle.year} {selectedVehicle.make} {selectedVehicle.model}
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedVehicle(null)}
+                className="rounded-full p-2 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+                aria-label="Close vehicle details"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-3 p-5 sm:grid-cols-3">
+              {[
+                ["Price", formatPrice(selectedVehicle.price, selectedVehicle.currency)],
+                ["Fuel", selectedVehicle.fuel_type],
+                ["Mileage", `${selectedVehicle.mileage?.toLocaleString()} km`],
+                ["Location", selectedVehicle.location],
+                ["Status", selectedVehicle.status],
+                ["Transmission", (selectedVehicle as Vehicle & { transmission?: string }).transmission || "—"],
+              ].map(([label, value]) => (
+                <div key={label} className="rounded-xl bg-slate-50 px-3 py-3">
+                  <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">{label}</p>
+                  <p className="mt-1 text-sm font-semibold text-slate-800">{value}</p>
+                </div>
+              ))}
+            </div>
+            {selectedVehicle.description && (
+              <div className="border-t border-slate-100 px-5 py-4">
+                <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Description</p>
+                <p className="mt-2 text-sm leading-relaxed text-slate-600">{selectedVehicle.description}</p>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

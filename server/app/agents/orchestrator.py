@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Any, AsyncGenerator
+from typing import Any, AsyncGenerator, Awaitable, Callable
 
 from app.agents.buy_agent.workflow import BuyAgentGraph
 from app.agents.sell_agent.workflow import SellAgentGraph
@@ -63,3 +63,19 @@ class AgentOrchestrator:
         agent = self._get_agent(agent_type)
         async for chunk in agent.process_stream(session_id, message, user_id, **kwargs):
             yield chunk
+
+    async def process_with_stream(
+        self,
+        agent_type: str,
+        session_id: str,
+        message: str,
+        on_chunk: Callable[[str], Awaitable[None]],
+        user_id: str | None = None,
+        **kwargs: Any,
+    ) -> dict[str, Any]:
+        agent = self._get_agent(agent_type)
+        if agent_type == "buy":
+            return await agent.process_with_stream(
+                session_id, message, on_chunk, user_id, **kwargs
+            )
+        return await agent.process(session_id, message, user_id, **kwargs)

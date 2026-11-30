@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import re
-from typing import Any, AsyncGenerator, Literal
+from typing import Any, AsyncGenerator, Awaitable, Callable, Literal
 import time
 
 from langgraph.graph import START, END
@@ -108,6 +108,7 @@ class BuyAgentGraph:
         self._llm = llm_client or LangChainLLMClient()
         self._tools = BuyAgentTools()
         self._sessions: dict[str, dict] = {}
+        self._stream_callbacks: dict[str, Callable[[str], Awaitable[None]]] = {}
         self._graph = self._build_graph()
 
     def _build_graph(self) -> CompiledStateGraph:
@@ -416,8 +417,16 @@ class BuyAgentGraph:
             {"role": "user", "content": user_content},
         ]
 
-        result = await self._llm.chat_completion(messages)
-        reply = result["choices"][0]["message"]["content"]
+        stream_callback = self._stream_callbacks.get(state["session_id"])
+        if stream_callback:
+            chunks: list[str] = []
+            async for chunk in self._llm.chat_completion_stream(messages):
+                chunks.append(chunk)
+                await stream_callback(chunk)
+            reply = "".join(chunks)
+        else:
+            result = await self._llm.chat_completion(messages)
+            reply = result["choices"][0]["message"]["content"]
 
         agent_requests_total = __import__(
             "app.telemetry.metrics", fromlist=["agent_requests_total"]
@@ -440,6 +449,20 @@ class BuyAgentGraph:
             "conversation_history": new_history,
             "done": True,
         }
+
+    async def process_with_stream(
+        self,
+        session_id: str,
+        message: str,
+        on_chunk: Callable[[str], Awaitable[None]],
+        user_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Run the workflow while forwarding final-answer tokens to a caller."""
+        self._stream_callbacks[session_id] = on_chunk
+        try:
+            return await self.process(session_id, message, user_id)
+        finally:
+            self._stream_callbacks.pop(session_id, None)
 
     async def process(
         self,
