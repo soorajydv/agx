@@ -52,3 +52,6 @@ infrastructure/terraform/*.tfstate.backup
 monitoring/grafana/data/
 monitoring/prometheus/data/
 monitoring/loki/data/
+
+# Local tools (Qdrant binary + data)
+tools/

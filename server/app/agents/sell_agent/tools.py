@@ -4,6 +4,7 @@ from typing import Optional
 from app.db.repositories.vehicle_repo import VehicleRepository
 from app.db.session import async_session_factory
 from app.agents.sell_agent.schemas import VehicleData, ListingQualityScore
+from app.core.money import parse_price
 from app.telemetry.logger import get_logger
 
 logger = get_logger(__name__)
@@ -228,8 +229,11 @@ class SellAgentTools:
 
         # Price: $, USD, NPR, Rs followed by number, or number followed by k
         price_pat = r"(?:\$|USD|price|cost|asking|for)\s*(?::|is)?\s*(?:\$|USD)?\s*(\d[\d,]*\.?\d*)\s*(?:k|K|thousand|million)?"
-        price_match = re.search(price_pat, text, re.IGNORECASE)
-        if price_match:
+        npr_price = parse_price(text)  # "32 lakh", "1.2 crore", "Rs 25,00,000"
+        price_match = None if npr_price else re.search(price_pat, text, re.IGNORECASE)
+        if npr_price:
+            data.price = npr_price
+        elif price_match:
             val = float(price_match.group(1).replace(",", ""))
             # Check for k/m suffix after the number
             tail = text[price_match.end(1):price_match.end(0)].lower()

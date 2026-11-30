@@ -28,6 +28,12 @@ async def lifespan(app: FastAPI) -> AsyncGenerator:
     if vector_store._client:
         count = await vector_store.count()
         logger.info("vector_store_status", collection=settings.qdrant_collection, points=count)
+        # Load the embedding model in the background so the first search
+        # doesn't pay the multi-second model load.
+        import asyncio
+        from app.services.llm.langchain_client import get_embeddings
+
+        app.state.embeddings_warmup = asyncio.create_task(asyncio.to_thread(get_embeddings))
 
     yield
     await cache.close()
