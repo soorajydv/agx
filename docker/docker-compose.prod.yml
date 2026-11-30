@@ -3,6 +3,7 @@ version: "3.9"
 services:
   postgres:
     image: postgres:16-alpine
+    container_name: agx-postgres
     environment:
       POSTGRES_DB: ${POSTGRES_DB}
       POSTGRES_USER: ${POSTGRES_USER}
@@ -15,15 +16,52 @@ services:
 
   redis:
     image: redis:7-alpine
+    container_name: agx-redis
     volumes:
       - redis_data:/data
     networks:
       - agx_network
     restart: unless-stopped
 
+  qdrant:
+    image: qdrant/qdrant:v1.13.6
+    container_name: agx-qdrant
+    volumes:
+      - qdrant_data:/qdrant/storage
+    networks:
+      - agx_network
+    restart: unless-stopped
+
+  ollama:
+    image: ollama/ollama:latest
+    container_name: agx-ollama
+    volumes:
+      - ollama_data:/root/.ollama
+    networks:
+      - agx_network
+    restart: unless-stopped
+
+  ollama-init:
+    image: ollama/ollama:latest
+    container_name: agx-ollama-init
+    profiles: ["models"]
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-llama3.2}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-nomic-embed-text}
+    volumes:
+      - ollama_data:/root/.ollama
+    networks:
+      - agx_network
+    depends_on:
+      - ollama
+    entrypoint: ["/bin/sh", "-c"]
+    command: ["ollama pull \"$${OLLAMA_MODEL}\" && ollama pull \"$${EMBEDDING_MODEL}\""]
+
   server:
+    container_name: agx-server
     build:
-      context: .
+      context: ..
       dockerfile: docker/Dockerfile.server
     ports:
       - "8000:8000"
@@ -34,20 +72,30 @@ services:
       REDIS_URL: ${REDIS_URL}
       JWT_SECRET_KEY: ${JWT_SECRET_KEY}
       SENTRY_DSN: ${SENTRY_DSN}
-      VLLM_BASE_URL: http://vllm:8001/v1
+      OLLAMA_BASE_URL: http://ollama:11434/v1
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-llama3.2}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-nomic-embed-text}
+      QDRANT_VECTOR_SIZE: ${QDRANT_VECTOR_SIZE:-768}
+      LLM_PROVIDERS: ${LLM_PROVIDERS:-ollama}
+      VLLM_BASE_URL: ${VLLM_BASE_URL:-http://vllm:8001/v1}
+      QDRANT_HOST: qdrant
+      QDRANT_PORT: 6333
       CELERY_BROKER_URL: ${CELERY_BROKER_URL}
       CELERY_RESULT_BACKEND: ${CELERY_RESULT_BACKEND}
       RATE_LIMIT_ENABLED: "true"
     depends_on:
       - postgres
       - redis
+      - qdrant
+      - ollama
     networks:
       - agx_network
     restart: unless-stopped
 
   client:
+    container_name: agx-client
     build:
-      context: .
+      context: ..
       dockerfile: docker/Dockerfile.client
     ports:
       - "3000:3000"
@@ -60,8 +108,9 @@ services:
     restart: unless-stopped
 
   celery_worker:
+    container_name: agx-worker
     build:
-      context: .
+      context: ..
       dockerfile: docker/Dockerfile.server
     command: celery -A app.tasks.celery_app worker --loglevel=info --concurrency=4
     environment:
@@ -112,9 +161,36 @@ services:
       - agx_network
     restart: unless-stopped
 
+  vllm:
+    image: ${VLLM_IMAGE:-vllm/vllm-openai:latest}
+    container_name: agx-vllm
+    profiles: ["gpu"]
+    expose:
+      - "8001"
+    environment:
+      VLLM_MODEL: ${VLLM_MODEL:-Qwen/Qwen2.5-7B-Instruct}
+    networks:
+      - agx_network
+    command: >-
+      --host 0.0.0.0 --port 8001
+      --model ${VLLM_MODEL:-Qwen/Qwen2.5-7B-Instruct}
+      --max-model-len ${VLLM_MAX_MODEL_LEN:-4096}
+      --gpu-memory-utilization ${VLLM_GPU_MEMORY_UTILIZATION:-0.90}
+      --api-key ${VLLM_API_KEY:-vllm-local-key}
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    restart: unless-stopped
+
 volumes:
   postgres_data:
   redis_data:
+  qdrant_data:
+  ollama_data:
   prometheus_data:
   grafana_data:
   loki_data:

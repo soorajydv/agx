@@ -1,7 +1,7 @@
 .PHONY: dev dev-build dev-detach dev-down prod prod-build prod-down \
         prod-logs migrate migrate-create migrate-rollback test test-coverage \
         lint lint-server lint-client clean monitoring-logs shell-server shell-db \
-        seed seed-csv sync-qdrant help
+        seed seed-csv sync-qdrant ollama-pull dev-gpu help
 
 COMPOSE = docker compose
 COMPOSE_DEV = $(COMPOSE) -f docker/docker-compose.dev.yml
@@ -16,6 +16,12 @@ dev-build:
 
 dev-detach:
 	$(COMPOSE_DEV) up -d
+
+dev-gpu:
+	$(COMPOSE_DEV) --profile gpu up -d
+
+ollama-pull:
+	$(COMPOSE_DEV) --profile models run --rm ollama-init
 
 dev-down:
 	$(COMPOSE_DEV) down

@@ -22,76 +22,68 @@ logger = get_logger(__name__)
 
 
 _embeddings: Embeddings | None = None
-_embedding_fallback_active = False
-
-
 def get_embeddings() -> Embeddings:
-    global _embeddings, _embedding_fallback_active
-    # Groq and Ollama chat models don't serve the embeddings this index uses, so
-    # only probe a vLLM server for embeddings when vLLM is in the provider chain.
-    if "vllm" not in settings.llm_provider_list:
-        _embedding_fallback_active = True
-    if _embeddings is None and not _embedding_fallback_active:
+    global _embeddings
+    # Ollama chat uses its OpenAI-compatible /v1 API, while embeddings use the
+    # native /api/embed endpoint.
+    if _embeddings is None:
         try:
             import httpx
 
-            with httpx.Client(base_url=settings.vllm_base_url, timeout=5) as client:
-                client.get(
-                    "/v1/models",
-                    headers={
-                        "Authorization": f"Bearer {settings.vllm_api_key or 'not-needed'}"
+            base_url = settings.ollama_base_url.rstrip("/")
+            if base_url.endswith("/v1"):
+                base_url = base_url[:-3]
+            with httpx.Client(base_url=base_url, timeout=15) as client:
+                response = client.post(
+                    "/api/embed",
+                    json={
+                        "model": settings.embedding_model,
+                        "input": "AGX embedding health check",
                     },
                 )
-            _embeddings = OpenAIEmbeddings(
-                model="text-embedding-ada-002",
-                openai_api_base=f"{settings.vllm_base_url}/v1",
-                openai_api_key=settings.vllm_api_key or "not-needed",
-            )
+                response.raise_for_status()
+            _embeddings = _OllamaEmbeddings(base_url, settings.embedding_model)
+            logger.info("embedding_using_ollama", model=settings.embedding_model)
         except Exception as e:
-            logger.warning("embedding_init_failed", error=str(e))
-            _embedding_fallback_active = True
-    if _embeddings is None:
-        try:
-            _embeddings = _SentenceTransformerEmbeddings(settings.embedding_model)
-            logger.info("embedding_using_sentence_transformers", model=settings.embedding_model)
-        except Exception as e:
-            logger.warning("sentence_transformers_unavailable_using_hash", error=str(e))
+            logger.warning("ollama_embeddings_unavailable_using_hash", error=str(e))
             _embeddings = _LocalEmbeddings()
     return _embeddings
 
 
-class _SentenceTransformerEmbeddings(Embeddings):
-    """Real semantic embeddings computed locally (CPU) with sentence-transformers."""
+class _OllamaEmbeddings(Embeddings):
+    """LangChain embeddings adapter for Ollama's native /api/embed endpoint."""
 
-    def __init__(self, model_name: str) -> None:
-        from sentence_transformers import SentenceTransformer
-
-        self._model = SentenceTransformer(model_name, device="cpu")
-        get_dim = getattr(self._model, "get_embedding_dimension", None) or getattr(
-            self._model, "get_sentence_embedding_dimension"
-        )
-        dim = get_dim()
-        if dim != settings.qdrant_vector_size:
-            raise ValueError(
-                f"{model_name} produces {dim}-dim vectors, "
-                f"but QDRANT vector size is {settings.qdrant_vector_size}"
-            )
+    def __init__(self, base_url: str, model: str) -> None:
+        self.base_url = base_url
+        self.model = model
 
     def embed_documents(self, texts: list[str]) -> list[list[float]]:
-        return self._model.encode(texts, normalize_embeddings=True).tolist()
+        import httpx
+
+        with httpx.Client(base_url=self.base_url, timeout=120) as client:
+            response = client.post(
+                "/api/embed",
+                json={"model": self.model, "input": texts},
+            )
+            response.raise_for_status()
+            return response.json()["embeddings"]
 
     def embed_query(self, text: str) -> list[float]:
         return self.embed_documents([text])[0]
 
     async def aembed_documents(self, texts: list[str]) -> list[list[float]]:
-        import asyncio
+        import httpx
 
-        return await asyncio.to_thread(self.embed_documents, texts)
+        async with httpx.AsyncClient(base_url=self.base_url, timeout=120) as client:
+            response = await client.post(
+                "/api/embed",
+                json={"model": self.model, "input": texts},
+            )
+            response.raise_for_status()
+            return response.json()["embeddings"]
 
     async def aembed_query(self, text: str) -> list[float]:
-        import asyncio
-
-        return await asyncio.to_thread(self.embed_query, text)
+        return (await self.aembed_documents([text]))[0]
 
 
 class _LocalEmbeddings(Embeddings):

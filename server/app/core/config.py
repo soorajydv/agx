@@ -106,10 +106,10 @@ class Settings(BaseSettings):
 
     qdrant_host: str = Field("localhost", alias="QDRANT_HOST")
     qdrant_port: int = Field(6333, alias="QDRANT_PORT")
-    qdrant_collection: str = "vehicles"
-    qdrant_vector_size: int = 384
+    qdrant_collection: str = "vehicles_ollama"
+    qdrant_vector_size: int = 768
     embedding_model: str = Field(
-        "sentence-transformers/all-MiniLM-L6-v2", alias="EMBEDDING_MODEL"
+        "nomic-embed-text", alias="EMBEDDING_MODEL"
     )
 
 

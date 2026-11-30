@@ -89,6 +89,16 @@ wait_for_service() {
 
 wait_for_service postgres
 wait_for_service redis
+wait_for_service ollama
+
+# Download the CPU-friendly local model once. The model volume is persistent,
+# so subsequent starts do not download it again.
+log "Preparing Ollama model..."
+$COMPOSE_CMD -f "$COMPOSE_FILE" --profile models run --rm ollama-init 2>/dev/null && {
+  ok "Ollama model is ready"
+} || {
+  warn "Ollama model download failed — run 'make ollama-pull' later"
+}
 
 # Give server a moment to start
 sleep 3
@@ -141,31 +151,6 @@ $COMPOSE_CMD -f "$COMPOSE_FILE" exec -T server python -m scripts.sync_qdrant 2>/
 
 echo ""
 
-# ─── vLLM model check ────────────────────────────────────────────
-log "Checking vLLM..."
-wait_for_vllm() {
-  local max=180
-  local count=0
-  while [ $count -lt $max ]; do
-    local status=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:8001/v1/models 2>/dev/null || echo "000")
-    if [ "$status" = "200" ]; then
-      return 0
-    fi
-    local remaining=$((max - count))
-    warn "vLLM not ready yet (HTTP $status). retrying in 5s... [$((count+1))/180]"
-    sleep 5
-    count=$((count + 1))
-  done
-  return 1
-}
-
-if wait_for_vllm; then
-  ok "vLLM is online"
-else
-  warn "vLLM did not become ready within 15 minutes. model download may still be in progress."
-  warn "The app will fall back to offline mode until vLLM is ready"
-fi
-
 echo ""
 log "========================"
 ok "Setup complete!"
@@ -174,5 +159,5 @@ echo -e "  ${CYAN}Frontend:${NC}  http://localhost:3000"
 echo -e "  ${CYAN}API:${NC}       http://localhost:8000"
 echo -e "  ${CYAN}Docs:${NC}      http://localhost:8000/docs"
 echo ""
-echo -e "  ${YELLOW}AI Status:${NC} http://localhost:8001/v1/models (200 = online)"
+echo -e "  ${YELLOW}AI Status:${NC} Ollama http://localhost:11434, vLLM is optional (--profile gpu)"
 echo ""

@@ -22,8 +22,5 @@
     "lint:client": "cd client && npm run lint",
     "lint": "npm run lint:server && npm run lint:client",
     "clean": "docker compose -f docker/docker-compose.dev.yml down -v && docker compose -f docker/docker-compose.prod.yml down -v && docker system prune -f"
-  },
-  "dependencies": {
-    "@huggingface/hub": "^2.13.2"
   }
 }

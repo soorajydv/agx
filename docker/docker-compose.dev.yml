@@ -1,12 +1,15 @@
 services:
   postgres:
     image: postgres:16-alpine
+    container_name: agx-postgres
     environment:
       POSTGRES_DB: agx
       POSTGRES_USER: agx
       POSTGRES_PASSWORD: agx
     ports:
-      - "5432:5432"
+      # Keep the host PostgreSQL instance usable on macOS. Containers use
+      # postgres:5432 internally; the host can use localhost:5433.
+      - "${POSTGRES_PORT:-5433}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -17,6 +20,7 @@ services:
 
   redis:
     image: redis:7-alpine
+    container_name: agx-redis
     ports:
       - "6379:6379"
     healthcheck:
@@ -26,7 +30,8 @@ services:
       retries: 5
 
   qdrant:
-    image: qdrant/qdrant:latest
+    image: qdrant/qdrant:v1.13.6
+    container_name: agx-qdrant
     ports:
       - "6333:6333"
       - "6334:6334"
@@ -39,7 +44,41 @@ services:
       retries: 15
       start_period: 10s
 
+  ollama:
+    image: ollama/ollama:latest
+    container_name: agx-ollama
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+    healthcheck:
+      test: ["CMD-SHELL", "ollama list >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 10s
+    restart: unless-stopped
+
+  # Run once after Ollama is healthy to download the configured model:
+  # docker compose --profile models run --rm ollama-init
+  ollama-init:
+    image: ollama/ollama:latest
+    container_name: agx-ollama-init
+    profiles: ["models"]
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-llama3.2}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-nomic-embed-text}
+    volumes:
+      - ollama_data:/root/.ollama
+    depends_on:
+      ollama:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "-c"]
+    command: ["ollama pull \"$${OLLAMA_MODEL}\" && ollama pull \"$${EMBEDDING_MODEL}\""]
+
   server:
+    container_name: agx-server
     build:
       context: ..
       dockerfile: docker/Dockerfile.server
@@ -53,8 +92,14 @@ services:
       JWT_SECRET_KEY: dev-secret-key-change-in-production
       CELERY_BROKER_URL: redis://redis:6379/1
       CELERY_RESULT_BACKEND: redis://redis:6379/2
-      VLLM_BASE_URL: http://vllm:8001/v1
-      VLLM_DEVICE: cpu
+      OLLAMA_BASE_URL: http://ollama:11434/v1
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-llama3.2}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-nomic-embed-text}
+      QDRANT_VECTOR_SIZE: ${QDRANT_VECTOR_SIZE:-768}
+      LLM_PROVIDERS: ${LLM_PROVIDERS:-ollama}
+      VLLM_BASE_URL: ${VLLM_BASE_URL:-http://vllm:8001/v1}
+      VLLM_MODEL: ${VLLM_MODEL:-Qwen/Qwen2.5-7B-Instruct}
+      VLLM_API_KEY: ${VLLM_API_KEY:-vllm-local-key}
       LLM_ALLOW_LOCAL_FALLBACK: "true"
       QDRANT_HOST: qdrant
       QDRANT_PORT: 6333
@@ -66,11 +111,14 @@ services:
         condition: service_healthy
       qdrant:
         condition: service_started
+      ollama:
+        condition: service_healthy
     volumes:
       - ../server:/app
     command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 
   client:
+    container_name: agx-client
     build:
       context: ..
       dockerfile: docker/Dockerfile.client
@@ -87,6 +135,7 @@ services:
     command: npm run dev
 
   celery_worker:
+    container_name: agx-worker
     build:
       context: ..
       dockerfile: docker/Dockerfile.server
@@ -100,25 +149,35 @@ services:
       - redis
       - server
 
+  # vLLM is intentionally excluded from the default CPU/macOS stack.
+  # Start it later on an NVIDIA Linux host with --profile gpu.
   vllm:
-    build:
-      context: ..
-      dockerfile: docker/Dockerfile.vllm
+    image: ${VLLM_IMAGE:-vllm/vllm-openai:latest}
+    container_name: agx-vllm
+    profiles: ["gpu"]
     ports:
       - "8001:8001"
-    env_file:
-      - ../.env
     environment:
-      MODEL_NAME: ${VLLM_MODEL:-meta-llama/Llama-3.1-8B-Instruct}
+      VLLM_MODEL: ${VLLM_MODEL:-Qwen/Qwen2.5-7B-Instruct}
       VLLM_API_KEY: ${VLLM_API_KEY:-vllm-local-key}
-      VLLM_DEVICE: ${VLLM_DEVICE:-cpu}
-      CUDA_VISIBLE_DEVICES: ""
-      CUDA_HOME: ""
-      TENSOR_PARALLEL_SIZE: 1
-      GPU_MEMORY_UTILIZATION: 0.9
-      MAX_MODEL_LEN: ${VLLM_MAX_TOKENS:-4096}
+      VLLM_MAX_MODEL_LEN: ${VLLM_MAX_MODEL_LEN:-4096}
+      VLLM_GPU_MEMORY_UTILIZATION: ${VLLM_GPU_MEMORY_UTILIZATION:-0.90}
+    command: >-
+      --host 0.0.0.0 --port 8001
+      --model ${VLLM_MODEL:-Qwen/Qwen2.5-7B-Instruct}
+      --max-model-len ${VLLM_MAX_MODEL_LEN:-4096}
+      --gpu-memory-utilization ${VLLM_GPU_MEMORY_UTILIZATION:-0.90}
+      --api-key ${VLLM_API_KEY:-vllm-local-key}
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
     restart: unless-stopped
 
 volumes:
   postgres_data:
   qdrant_data:
+  ollama_data:
